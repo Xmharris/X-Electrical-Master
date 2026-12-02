@@ -1,0 +1,257 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Electrician exam preparation profile and aggregate readiness metrics for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown on the exam readiness dashboard."
+        },
+        "examGoal": {
+          "type": "string",
+          "enum": ["APPRENTICE", "JOURNEYMAN", "MASTER", "INSPECTOR"],
+          "description": "Target electrical licensing exam track."
+        },
+        "necEdition": {
+          "type": "string",
+          "enum": ["2020", "2023", "2026"],
+          "description": "Target National Electrical Code edition."
+        },
+        "targetScorePercent": {
+          "type": "integer",
+          "description": "Target passing score percentage (50 to 100)."
+        },
+        "studyStreakDays": {
+          "type": "integer",
+          "description": "Consecutive study days recorded."
+        },
+        "totalQuestionsAnswered": {
+          "type": "integer",
+          "description": "Cumulative quiz questions answered across all sessions."
+        },
+        "totalCorrectAnswers": {
+          "type": "integer",
+          "description": "Cumulative quiz questions answered correctly."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created (submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated (submit FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "examGoal",
+        "necEdition",
+        "targetScorePercent",
+        "studyStreakDays",
+        "totalQuestionsAnswered",
+        "totalCorrectAnswers",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QuizAttempt": {
+      "title": "QuizAttempt",
+      "description": "Completed NEC quiz or simulated exam attempt stored for readiness analytics.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "category": {
+          "type": "string",
+          "description": "NEC study domain or exam category."
+        },
+        "articleFocus": {
+          "type": "string",
+          "description": "Primary NEC article covered by the quiz."
+        },
+        "totalQuestions": {
+          "type": "integer",
+          "description": "Total number of questions in the attempt."
+        },
+        "correctCount": {
+          "type": "integer",
+          "description": "Number of questions answered correctly."
+        },
+        "scorePercent": {
+          "type": "integer",
+          "description": "Calculated score percentage (0 to 100)."
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Time spent completing the quiz in seconds."
+        },
+        "examMode": {
+          "type": "string",
+          "enum": ["PRACTICE", "TIMED_EXAM", "AI_DRILL"],
+          "description": "Mode of quiz execution."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the attempt was saved (submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the attempt was saved (submit FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "category",
+        "articleFocus",
+        "totalQuestions",
+        "correctCount",
+        "scorePercent",
+        "durationSeconds",
+        "examMode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FlashcardProgress": {
+      "title": "FlashcardProgress",
+      "description": "Spaced-repetition mastery record for an individual NEC flashcard.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "articleRef": {
+          "type": "string",
+          "description": "NEC code reference such as NEC 210.8(A)."
+        },
+        "category": {
+          "type": "string",
+          "description": "NEC study category."
+        },
+        "masteryLevel": {
+          "type": "string",
+          "enum": ["NEW", "LEARNING", "REVIEWING", "MASTERED"],
+          "description": "Current spaced-repetition mastery level."
+        },
+        "correctStreak": {
+          "type": "integer",
+          "description": "Consecutive correct recalls."
+        },
+        "reviewCount": {
+          "type": "integer",
+          "description": "Total times this card has been reviewed."
+        },
+        "bookmarked": {
+          "type": "boolean",
+          "description": "Whether the card is flagged for focused review."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when progress tracking began (submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last review (submit FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "articleRef",
+        "category",
+        "masteryLevel",
+        "correctStreak",
+        "reviewCount",
+        "bookmarked",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CodeBookmark": {
+      "title": "CodeBookmark",
+      "description": "Bookmarked NEC standard article with optional personal field study notes.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "articleNumber": {
+          "type": "string",
+          "description": "NEC article or section number."
+        },
+        "title": {
+          "type": "string",
+          "description": "Title of the NEC article or table."
+        },
+        "category": {
+          "type": "string",
+          "description": "NEC chapter or topic category."
+        },
+        "personalNote": {
+          "type": "string",
+          "description": "Optional user study note or jobsite mnemonic."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when bookmarked (submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last edited (submit FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "articleNumber",
+        "title",
+        "category",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Authenticated user's exam preparation profile and readiness metrics."
+    },
+    "/users/{userId}/quizAttempts/{attemptId}": {
+      "schema": {
+        "$ref": "#/entities/QuizAttempt"
+      },
+      "description": "User-scoped history of completed NEC quizzes and practice exams."
+    },
+    "/users/{userId}/flashcardProgress/{cardId}": {
+      "schema": {
+        "$ref": "#/entities/FlashcardProgress"
+      },
+      "description": "User-scoped spaced-repetition mastery state for NEC flashcards."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": {
+        "$ref": "#/entities/CodeBookmark"
+      },
+      "description": "User-scoped saved NEC code standards and personal study notes."
+    }
+  }
+}

@@ -1,0 +1,235 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all unmatched reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVE HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.examGoal in ['APPRENTICE', 'JOURNEYMAN', 'MASTER', 'INSPECTOR'] &&
+             data.necEdition in ['2020', '2023', '2026'] &&
+             data.targetScorePercent is int && data.targetScorePercent >= 50 && data.targetScorePercent <= 100 &&
+             data.studyStreakDays is int && data.studyStreakDays >= 0 && data.studyStreakDays <= 3650 &&
+             data.totalQuestionsAnswered is int && data.totalQuestionsAnswered >= 0 && data.totalQuestionsAnswered <= 100000 &&
+             data.totalCorrectAnswers is int && data.totalCorrectAnswers >= 0 && data.totalCorrectAnswers <= data.totalQuestionsAnswered &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidQuizAttempt(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             data.articleFocus is string && data.articleFocus.size() >= 1 && data.articleFocus.size() <= 60 &&
+             data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 200 &&
+             data.correctCount is int && data.correctCount >= 0 && data.correctCount <= data.totalQuestions &&
+             data.scorePercent is int && data.scorePercent >= 0 && data.scorePercent <= 100 &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400 &&
+             data.examMode in ['PRACTICE', 'TIMED_EXAM', 'AI_DRILL'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFlashcardProgress(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.articleRef is string && data.articleRef.size() >= 1 && data.articleRef.size() <= 40 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             data.masteryLevel in ['NEW', 'LEARNING', 'REVIEWING', 'MASTERED'] &&
+             data.correctStreak is int && data.correctStreak >= 0 && data.correctStreak <= 1000 &&
+             data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 10000 &&
+             data.bookmarked is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCodeBookmark(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.articleNumber is string && data.articleNumber.size() >= 1 && data.articleNumber.size() <= 40 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             (!('personalNote' in data) || (data.personalNote is string && data.personalNote.size() <= 1000)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- USER PROFILE ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'examGoal', 'necEdition',
+                         'targetScorePercent', 'studyStreakDays',
+                         'totalQuestionsAnswered', 'totalCorrectAnswers',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'examGoal', 'necEdition',
+                         'targetScorePercent', 'studyStreakDays',
+                         'totalQuestionsAnswered', 'totalCorrectAnswers',
+                         'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Update exam preparation preferences
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'displayName', 'examGoal', 'necEdition', 'targetScorePercent', 'updatedAt'
+                         ]) ||
+                         // Action 2: Record study session metrics
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'studyStreakDays', 'totalQuestionsAnswered', 'totalCorrectAnswers', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+      // --- QUIZ ATTEMPTS SUBCOLLECTION ---
+      match /quizAttempts/{attemptId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(attemptId) && isOwner(userId);
+        allow list: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(attemptId) &&
+                         isOwner(userId) &&
+                         isValidQuizAttempt(incoming()) &&
+                         incoming().keys().hasAll([
+                           'userId', 'category', 'articleFocus', 'totalQuestions',
+                           'correctCount', 'scorePercent', 'durationSeconds',
+                           'examMode', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'category', 'articleFocus', 'totalQuestions',
+                           'correctCount', 'scorePercent', 'durationSeconds',
+                           'examMode', 'createdAt', 'updatedAt'
+                         ]);
+
+        // Completed quiz attempts are immutable historical records
+        allow update: if false;
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(attemptId) && isOwner(userId);
+      }
+
+      // --- FLASHCARD PROGRESS SUBCOLLECTION ---
+      match /flashcardProgress/{cardId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(cardId) && isOwner(userId);
+        allow list: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(cardId) &&
+                         isOwner(userId) &&
+                         isValidFlashcardProgress(incoming()) &&
+                         incoming().keys().hasAll([
+                           'userId', 'articleRef', 'category', 'masteryLevel',
+                           'correctStreak', 'reviewCount', 'bookmarked',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'articleRef', 'category', 'masteryLevel',
+                           'correctStreak', 'reviewCount', 'bookmarked',
+                           'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(cardId) &&
+                         isOwner(userId) &&
+                         isValidFlashcardProgress(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().articleRef == existing().articleRef &&
+                         incoming().category == existing().category &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           // Action 1: Record flashcard review result
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'masteryLevel', 'correctStreak', 'reviewCount', 'updatedAt'
+                           ]) ||
+                           // Action 2: Toggle bookmark flag
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'bookmarked', 'updatedAt'
+                           ])
+                         );
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(cardId) && isOwner(userId);
+      }
+
+      // --- CODE BOOKMARKS SUBCOLLECTION ---
+      match /bookmarks/{bookmarkId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(bookmarkId) && isOwner(userId);
+        allow list: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(bookmarkId) &&
+                         isOwner(userId) &&
+                         isValidCodeBookmark(incoming()) &&
+                         incoming().keys().hasAll([
+                           'userId', 'articleNumber', 'title', 'category',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'articleNumber', 'title', 'category',
+                           'personalNote', 'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(bookmarkId) &&
+                         isOwner(userId) &&
+                         isValidCodeBookmark(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().articleNumber == existing().articleNumber &&
+                         incoming().title == existing().title &&
+                         incoming().category == existing().category &&
+                         incoming().createdAt == existing().createdAt &&
+                         // Action: Edit personal study note
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'personalNote', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(bookmarkId) && isOwner(userId);
+      }
+    }
+  }
+}

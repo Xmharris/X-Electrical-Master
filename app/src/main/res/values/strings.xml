@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">NEC Master</string>
+    <string name="tagline">National Electrical Code Exam Prep &amp; Field Reference</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_codes">NEC Code</string>
+    <string name="nav_quizzes">Quizzes</string>
+    <string name="nav_flashcards">Flashcards</string>
+    <string name="nav_tutor">AI Tutor</string>
+    <string name="auth_subtitle">Master the NEC with visual schematics, field-proven calculations, adaptive quizzes, and synced exam readiness tracking.</string>
+    <string name="auth_hero_desc">Electrical engineering schematic blueprint illustration</string>
+    <string name="app_logo_desc">NEC Master emblem</string>
+    <string name="mike_holt_label">Visual Breakdown &amp; Why It Matters</string>
+    <string name="tom_henry_label">Practical Field Calculation &amp; Keyword Lookup</string>
+    <string name="error_generic">Something went wrong. Please try again.</string>
+</resources>
