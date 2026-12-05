@@ -226,6 +226,72 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "FeedbackReport": {
+      "title": "FeedbackReport",
+      "description": "Tester bug report, NEC correction, feature suggestion, or direct contact message submitted to the NEC X-PLORER dev team.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Reporter Firebase Auth UID."
+        },
+        "reporterName": {
+          "type": "string",
+          "description": "Display name of the tester submitting the report."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["BUG", "FEATURE", "CODE_CORRECTION", "CONTACT"],
+          "description": "Classification of the tester submission."
+        },
+        "subject": {
+          "type": "string",
+          "description": "Short summary title of the bug or suggestion."
+        },
+        "message": {
+          "type": "string",
+          "description": "Detailed description, steps to reproduce, or suggestion for the dev team."
+        },
+        "screenContext": {
+          "type": "string",
+          "description": "App section related to the feedback (e.g., Dashboard, Code DB, Quizzes)."
+        },
+        "appVersion": {
+          "type": "string",
+          "description": "App version name and build code at time of submission."
+        },
+        "deviceInfo": {
+          "type": "string",
+          "description": "Android OS and device model string for bug diagnostics."
+        },
+        "contactEmail": {
+          "type": "string",
+          "description": "Optional reply email provided by the tester."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the report was submitted (submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the report was submitted (submit FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "reporterName",
+        "category",
+        "subject",
+        "message",
+        "screenContext",
+        "appVersion",
+        "deviceInfo",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -252,6 +318,12 @@
         "$ref": "#/entities/CodeBookmark"
       },
       "description": "User-scoped saved NEC code standards and personal study notes."
+    },
+    "/feedbackReports/{reportId}": {
+      "schema": {
+        "$ref": "#/entities/FeedbackReport"
+      },
+      "description": "Tester bug reports, NEC corrections, feature suggestions, and contact messages scoped by userId."
     }
   }
 }

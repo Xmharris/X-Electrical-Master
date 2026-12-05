@@ -41,6 +41,18 @@ enum class ExamMode(val label: String) {
     }
 }
 
+enum class FeedbackCategory(val label: String) {
+    BUG("Bug Report"),
+    FEATURE("Suggestion"),
+    CODE_CORRECTION("NEC Correction"),
+    CONTACT("Contact Dev");
+
+    companion object {
+        fun fromRaw(raw: String): FeedbackCategory =
+            entries.firstOrNull { it.name == raw } ?: BUG
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class UserProfile(
@@ -109,3 +121,22 @@ data class CodeBookmark(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class FeedbackReport(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val reporterName: String = "",
+    val category: String = FeedbackCategory.BUG.name,
+    val subject: String = "",
+    val message: String = "",
+    val screenContext: String = "General",
+    val appVersion: String = "",
+    val deviceInfo: String = "",
+    val contactEmail: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val parsedCategory: FeedbackCategory get() = FeedbackCategory.fromRaw(category)
+}

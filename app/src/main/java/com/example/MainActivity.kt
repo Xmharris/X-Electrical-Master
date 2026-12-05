@@ -2,8 +2,11 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -12,14 +15,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material3.Icon
@@ -36,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +47,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -66,6 +72,8 @@ import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FlashcardScreen
 import com.example.ui.screens.QuizScreen
 import com.example.ui.theme.NecMasterTheme
+import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.ThemePreferenceStore
 import com.example.viewmodel.NecMasterViewModel
 import com.example.viewmodel.UiState
 import com.google.firebase.Firebase
@@ -80,7 +88,7 @@ private enum class NecTab(
     val unselectedIcon: ImageVector
 ) {
     DASHBOARD("dashboard", R.string.nav_dashboard, Icons.Rounded.Dashboard, Icons.Outlined.Dashboard),
-    CODES("code_database", R.string.nav_codes, Icons.Rounded.MenuBook, Icons.Outlined.MenuBook),
+    CODES("code_database", R.string.nav_codes, Icons.AutoMirrored.Rounded.MenuBook, Icons.AutoMirrored.Outlined.MenuBook),
     QUIZZES("quizzes", R.string.nav_quizzes, Icons.Rounded.Quiz, Icons.Outlined.Quiz),
     FLASHCARDS("flashcards", R.string.nav_flashcards, Icons.Rounded.Style, Icons.Outlined.Style),
     TUTOR("ai_tutor", R.string.nav_tutor, Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome)
@@ -95,13 +103,49 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
 
+        val themeStore = ThemePreferenceStore(applicationContext)
+
         setContent {
-            NecMasterTheme {
+            var themeMode by remember { mutableStateOf(themeStore.getThemeMode()) }
+            val systemDark = isSystemInDarkTheme()
+            val isDarkTheme = when (themeMode) {
+                ThemeMode.DARK -> true
+                ThemeMode.LIGHT -> false
+                ThemeMode.SYSTEM -> systemDark
+            }
+
+            SideEffect {
+                val barStyle = if (isDarkTheme) {
+                    SystemBarStyle.dark(Color.Transparent.toArgb())
+                } else {
+                    SystemBarStyle.light(Color.Transparent.toArgb(), Color.Transparent.toArgb())
+                }
+                enableEdgeToEdge(
+                    statusBarStyle = barStyle,
+                    navigationBarStyle = barStyle
+                )
+            }
+
+            val updateThemeMode: (ThemeMode) -> Unit = { newMode ->
+                themeMode = newMode
+                themeStore.setThemeMode(newMode)
+            }
+            val toggleDarkLight: () -> Unit = {
+                val nextMode = if (isDarkTheme) ThemeMode.LIGHT else ThemeMode.DARK
+                updateThemeMode(nextMode)
+            }
+
+            NecMasterTheme(darkTheme = isDarkTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    NecMasterRoot()
+                    NecXPlorerRoot(
+                        isDarkTheme = isDarkTheme,
+                        themeMode = themeMode,
+                        onToggleTheme = toggleDarkLight,
+                        onSelectThemeMode = updateThemeMode
+                    )
                 }
             }
         }
@@ -109,7 +153,12 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun NecMasterRoot() {
+private fun NecXPlorerRoot(
+    isDarkTheme: Boolean,
+    themeMode: ThemeMode,
+    onToggleTheme: () -> Unit,
+    onSelectThemeMode: (ThemeMode) -> Unit
+) {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
     DisposableEffect(Unit) {
@@ -123,13 +172,20 @@ private fun NecMasterRoot() {
     val user = currentUser
     if (user == null) {
         AuthScreen(
+            isDarkTheme = isDarkTheme,
+            onToggleTheme = onToggleTheme,
             onAuthSuccess = { currentUser = Firebase.auth.currentUser }
         )
     } else {
         key(user.uid) {
             AuthenticatedNecShell(
                 currentUserId = user.uid,
-                displayName = user.displayName
+                displayName = user.displayName,
+                userEmail = user.email,
+                isDarkTheme = isDarkTheme,
+                themeMode = themeMode,
+                onToggleTheme = onToggleTheme,
+                onSelectThemeMode = onSelectThemeMode
             )
         }
     }
@@ -138,7 +194,12 @@ private fun NecMasterRoot() {
 @Composable
 private fun AuthenticatedNecShell(
     currentUserId: String,
-    displayName: String?
+    displayName: String?,
+    userEmail: String?,
+    isDarkTheme: Boolean,
+    themeMode: ThemeMode,
+    onToggleTheme: () -> Unit,
+    onSelectThemeMode: (ThemeMode) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -167,6 +228,7 @@ private fun AuthenticatedNecShell(
     val attemptsState by viewModel.attemptsState.collectAsStateWithLifecycle()
     val flashcardsState by viewModel.flashcardProgressState.collectAsStateWithLifecycle()
     val bookmarksState by viewModel.bookmarksState.collectAsStateWithLifecycle()
+    val feedbackReportsState by viewModel.feedbackReportsState.collectAsStateWithLifecycle()
     val quizSession by viewModel.quizSession.collectAsStateWithLifecycle()
     val aiDrillLoading by viewModel.aiDrillLoading.collectAsStateWithLifecycle()
     val aiDrillError by viewModel.aiDrillError.collectAsStateWithLifecycle()
@@ -175,9 +237,15 @@ private fun AuthenticatedNecShell(
     val tutorError by viewModel.tutorError.collectAsStateWithLifecycle()
     val articleAiState by viewModel.articleAiState.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val deletingAccount by viewModel.deletingAccount.collectAsStateWithLifecycle()
+    val submittingFeedback by viewModel.submittingFeedback.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(NecTab.DASHBOARD) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    BackHandler(enabled = currentTab != NecTab.DASHBOARD) {
+        currentTab = NecTab.DASHBOARD
+    }
 
     LaunchedEffect(snackbarMessage) {
         val msg = snackbarMessage
@@ -190,6 +258,7 @@ private fun AuthenticatedNecShell(
     val attempts = (attemptsState as? UiState.Success)?.data.orEmpty()
     val flashcards = (flashcardsState as? UiState.Success)?.data.orEmpty()
     val bookmarks = (bookmarksState as? UiState.Success)?.data.orEmpty()
+    val feedbackReports = (feedbackReportsState as? UiState.Success)?.data.orEmpty()
     val profile = (profileState as? UiState.Success)?.data
     val targetScore = (profile?.targetScorePercent ?: 80L).toInt()
     val necEdition = profile?.necEdition ?: "2023"
@@ -261,6 +330,14 @@ private fun AuthenticatedNecShell(
                             flashcardState = flashcardsState,
                             bookmarksState = bookmarksState,
                             categoryReadiness = categoryReadiness,
+                            isDarkTheme = isDarkTheme,
+                            themeMode = themeMode,
+                            userEmail = userEmail,
+                            feedbackReports = feedbackReports,
+                            submittingFeedback = submittingFeedback,
+                            onToggleTheme = onToggleTheme,
+                            onSelectThemeMode = onSelectThemeMode,
+                            onSubmitFeedback = viewModel::submitFeedbackReport,
                             onStartTimedExam = {
                                 currentTab = NecTab.QUIZZES
                                 viewModel.startCategoryQuiz(null, ExamMode.TIMED_EXAM)
@@ -277,6 +354,15 @@ private fun AuthenticatedNecShell(
                                     credentialManager = credentialManager,
                                     scope = scope
                                 )
+                            },
+                            deletingAccount = deletingAccount,
+                            onDeleteAccount = {
+                                viewModel.deleteAccountAndData {
+                                    signOutUser(
+                                        credentialManager = credentialManager,
+                                        scope = scope
+                                    )
+                                }
                             }
                         )
 

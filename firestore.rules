@@ -82,6 +82,21 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidFeedbackReport(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 80 &&
+             data.category in ['BUG', 'FEATURE', 'CODE_CORRECTION', 'CONTACT'] &&
+             data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 120 &&
+             data.message is string && data.message.size() >= 10 && data.message.size() <= 2000 &&
+             data.screenContext is string && data.screenContext.size() >= 1 && data.screenContext.size() <= 60 &&
+             data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 40 &&
+             data.deviceInfo is string && data.deviceInfo.size() >= 1 && data.deviceInfo.size() <= 120 &&
+             (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() >= 3 && data.contactEmail.size() <= 120)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     // --- USER PROFILE ---
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
@@ -230,6 +245,31 @@ service cloud.firestore {
 
         allow delete: if isSignedIn() && isValidId(userId) && isValidId(bookmarkId) && isOwner(userId);
       }
+    }
+
+    // --- TESTER BUG REPORTS & CONTACT SUBMISSIONS ---
+    match /feedbackReports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       isValidFeedbackReport(incoming()) &&
+                       incoming().keys().hasAll([
+                         'userId', 'reporterName', 'category', 'subject',
+                         'message', 'screenContext', 'appVersion', 'deviceInfo',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'reporterName', 'category', 'subject',
+                         'message', 'screenContext', 'appVersion', 'deviceInfo',
+                         'contactEmail', 'createdAt', 'updatedAt'
+                       ]);
+
+      // Submitted tester feedback reports are immutable audit entries
+      allow update: if false;
+
+      allow delete: if isSignedIn() && isValidId(reportId) && existing().userId == request.auth.uid;
     }
   }
 }

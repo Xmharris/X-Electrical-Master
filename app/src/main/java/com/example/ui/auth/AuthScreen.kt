@@ -25,15 +25,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Calculate
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -178,6 +181,8 @@ fun signOutUser(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AuthScreen(
+    isDarkTheme: Boolean = true,
+    onToggleTheme: () -> Unit = {},
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -244,6 +249,26 @@ fun AuthScreen(
                                 )
                             )
                     )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0x990B1220),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp)
+                    ) {
+                        IconButton(
+                            onClick = onToggleTheme,
+                            modifier = Modifier.testTag("auth_theme_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = stringResource(
+                                    if (isDarkTheme) R.string.theme_toggle_to_light else R.string.theme_toggle_to_dark
+                                ),
+                                tint = Color.White
+                            )
+                        }
+                    }
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
@@ -318,7 +343,7 @@ fun AuthScreen(
                         modifier = Modifier.weight(1f)
                     )
                     AuthFeaturePill(
-                        icon = Icons.Rounded.MenuBook,
+                        icon = Icons.AutoMirrored.Rounded.MenuBook,
                         title = "NEC Database",
                         subtitle = "Searchable 2023 rules",
                         modifier = Modifier.weight(1f)

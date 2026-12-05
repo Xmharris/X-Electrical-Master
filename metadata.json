@@ -1,6 +1,6 @@
 {
-  "name": "NEC Master",
-  "description": "National Electrical Code (NEC) exam prep app with interactive quizzes, flashcards, searchable code database, Mike Holt-style visual diagrams, Tom Henry-style practical field examples, AI tutor, and exam readiness dashboard.",
+  "name": "NEC X-PLORER",
+  "description": "National Electrical Code (NEC) exam prep app with interactive quizzes, flashcards, searchable code database, visual schematics, practical field calculations, AI tutor, dark/light themes, tester feedback, and exam readiness dashboard.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

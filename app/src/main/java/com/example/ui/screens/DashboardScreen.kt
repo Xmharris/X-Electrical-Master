@@ -19,11 +19,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Settings
@@ -31,6 +36,8 @@ import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,18 +65,25 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.R
 import com.example.data.firebase.CodeBookmark
 import com.example.data.firebase.ExamGoal
+import com.example.data.firebase.FeedbackCategory
+import com.example.data.firebase.FeedbackReport
 import com.example.data.firebase.FlashcardProgress
 import com.example.data.firebase.MasteryLevel
 import com.example.data.firebase.QuizAttempt
 import com.example.data.firebase.UserProfile
 import com.example.data.nec.NecCategory
 import com.example.data.nec.NecFlashcardBank
+import com.example.ui.components.TesterFeedbackDialog
 import com.example.ui.theme.LocalNecColors
+import com.example.ui.theme.ThemeMode
 import com.example.viewmodel.UiState
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -81,12 +95,31 @@ fun DashboardScreen(
     flashcardState: UiState<List<FlashcardProgress>>,
     bookmarksState: UiState<List<CodeBookmark>>,
     categoryReadiness: Map<NecCategory, Int>,
+    isDarkTheme: Boolean = true,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    userEmail: String? = null,
+    feedbackReports: List<FeedbackReport> = emptyList(),
+    submittingFeedback: Boolean = false,
+    onToggleTheme: () -> Unit = {},
+    onSelectThemeMode: (ThemeMode) -> Unit = {},
+    onSubmitFeedback: (
+        FeedbackCategory,
+        String,
+        String,
+        String,
+        String,
+        String,
+        String?,
+        () -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onStartTimedExam: () -> Unit,
     onDrillCategory: (NecCategory) -> Unit,
     onOpenCodeDatabase: () -> Unit,
     onOpenAiTutor: () -> Unit,
     onUpdatePreferences: (String, ExamGoal, String, Int) -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    deletingAccount: Boolean = false,
+    onDeleteAccount: () -> Unit = {}
 ) {
     val profile = (profileState as? UiState.Success)?.data
     val attempts = (attemptsState as? UiState.Success)?.data.orEmpty()
@@ -95,6 +128,9 @@ fun DashboardScreen(
     val necColors = LocalNecColors.current
 
     var showPrefsDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var showFeedbackDialog by remember { mutableStateOf(false) }
 
     val masteredCardsCount = flashcards.count { it.parsedMastery == MasteryLevel.MASTERED }
     val totalCardsCount = NecFlashcardBank.allCards.size
@@ -128,7 +164,7 @@ fun DashboardScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "EXAM READINESS",
+                        text = stringResource(R.string.app_name),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -139,14 +175,43 @@ fun DashboardScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                    IconButton(
+                        onClick = onToggleTheme,
+                        modifier = Modifier.testTag("theme_toggle_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = stringResource(
+                                if (isDarkTheme) R.string.theme_toggle_to_light else R.string.theme_toggle_to_dark
+                            )
+                        )
+                    }
+                    IconButton(
+                        onClick = { showFeedbackDialog = true },
+                        modifier = Modifier.testTag("open_feedback_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BugReport,
+                            contentDescription = stringResource(R.string.feedback_button_desc)
+                        )
+                    }
+                    IconButton(
+                        onClick = { showAboutDialog = true },
+                        modifier = Modifier.testTag("about_privacy_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = stringResource(R.string.about_content_desc)
+                        )
+                    }
                     IconButton(
                         onClick = { showPrefsDialog = true },
                         modifier = Modifier.testTag("edit_exam_goal_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Edit exam goal and NEC edition"
+                            contentDescription = "Edit exam goal, NEC edition, and theme"
                         )
                     }
                     IconButton(
@@ -154,7 +219,7 @@ fun DashboardScreen(
                         modifier = Modifier.testTag("sign_out_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Logout,
+                            imageVector = Icons.AutoMirrored.Rounded.Logout,
                             contentDescription = "Sign out"
                         )
                     }
@@ -481,7 +546,80 @@ fun DashboardScreen(
             }
         }
 
+        // Beta Tester Bug Report & Dev Contact Card
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showFeedbackDialog = true }
+                    .testTag("dashboard_tester_feedback_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BugReport,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .padding(10.dp)
+                                .size(22.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Beta Tester Bug & Contact Form",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = "Report issues, NEC corrections, or ideas directly to the dev team (${feedbackReports.size} sent).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
         item { Spacer(modifier = Modifier.height(12.dp)) }
+    }
+
+    if (showFeedbackDialog) {
+        TesterFeedbackDialog(
+            initialEmail = userEmail,
+            previousReports = feedbackReports,
+            isSubmitting = submittingFeedback,
+            onDismiss = { showFeedbackDialog = false },
+            onSubmit = { category, subject, message, screenContext, appVersion, deviceInfo, contactEmail ->
+                onSubmitFeedback(
+                    category,
+                    subject,
+                    message,
+                    screenContext,
+                    appVersion,
+                    deviceInfo,
+                    contactEmail
+                ) {
+                    showFeedbackDialog = false
+                }
+            }
+        )
     }
 
     if (showPrefsDialog) {
@@ -490,10 +628,124 @@ fun DashboardScreen(
             initialGoal = profile?.parsedGoal ?: ExamGoal.JOURNEYMAN,
             initialEdition = profile?.necEdition ?: "2023",
             initialTarget = targetScore,
+            initialThemeMode = themeMode,
             onDismiss = { showPrefsDialog = false },
-            onSave = { name, goal, edition, target ->
+            onSave = { name, goal, edition, target, chosenTheme ->
                 showPrefsDialog = false
+                onSelectThemeMode(chosenTheme)
                 onUpdatePreferences(name, goal, edition, target)
+            }
+        )
+    }
+
+    if (showAboutDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!deletingAccount) showAboutDialog = false },
+            title = { Text(stringResource(R.string.about_privacy_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${stringResource(R.string.app_name)} v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = stringResource(R.string.educational_disclaimer),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    HorizontalDivider()
+                    Text(
+                        text = "Privacy & Synced Data",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Text(
+                        text = stringResource(R.string.privacy_summary),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    HorizontalDivider()
+                    OutlinedButton(
+                        onClick = {
+                            showAboutDialog = false
+                            showDeleteConfirmDialog = true
+                        },
+                        enabled = !deletingAccount,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("open_delete_account_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteForever,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.delete_account_label))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showAboutDialog = false },
+                    enabled = !deletingAccount
+                ) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    if (showDeleteConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!deletingAccount) showDeleteConfirmDialog = false },
+            title = { Text(stringResource(R.string.delete_account_confirm_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.delete_account_confirm_body),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (deletingAccount) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text(
+                                text = "Deleting cloud study data and account...",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteAccount()
+                    },
+                    enabled = !deletingAccount,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("confirm_delete_account_button")
+                ) {
+                    Text("Delete Permanently")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDeleteConfirmDialog = false },
+                    enabled = !deletingAccount
+                ) {
+                    Text("Cancel")
+                }
             }
         )
     }
@@ -587,17 +839,19 @@ private fun ExamGoalDialog(
     initialGoal: ExamGoal,
     initialEdition: String,
     initialTarget: Int,
+    initialThemeMode: ThemeMode,
     onDismiss: () -> Unit,
-    onSave: (String, ExamGoal, String, Int) -> Unit
+    onSave: (String, ExamGoal, String, Int, ThemeMode) -> Unit
 ) {
     var name by remember { mutableStateOf(initialName) }
     var selectedGoal by remember { mutableStateOf(initialGoal) }
     var selectedEdition by remember { mutableStateOf(initialEdition) }
     var targetSlider by remember { mutableFloatStateOf(initialTarget.toFloat()) }
+    var selectedTheme by remember { mutableStateOf(initialThemeMode) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Exam Preparation Target") },
+        title = { Text("Preferences & Exam Target") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -607,6 +861,17 @@ private fun ExamGoalDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Text("Color Scheme", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = selectedTheme == mode,
+                            onClick = { selectedTheme = mode },
+                            label = { Text(mode.label) },
+                            modifier = Modifier.testTag("theme_mode_${mode.name.lowercase()}")
+                        )
+                    }
+                }
                 Text("License Track", style = MaterialTheme.typography.labelLarge)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ExamGoal.entries.chunked(2).forEach { pair ->
@@ -645,7 +910,7 @@ private fun ExamGoalDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(name, selectedGoal, selectedEdition, targetSlider.toInt()) },
+                onClick = { onSave(name, selectedGoal, selectedEdition, targetSlider.toInt(), selectedTheme) },
                 modifier = Modifier.testTag("save_exam_goal_button")
             ) {
                 Text("Save")

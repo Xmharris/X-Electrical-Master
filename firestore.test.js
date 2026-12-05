@@ -99,13 +99,34 @@ function validBookmark(uid, ts = new Date(Date.now() - 2000), withNote = false) 
   return doc;
 }
 
-test("Unauthenticated users cannot read or write any NEC Master collection", async () => {
+function validFeedback(uid, ts = new Date(Date.now() - 2000), withEmail = false) {
+  const doc = {
+    userId: uid,
+    reporterName: "Alex Rivera",
+    category: "BUG",
+    subject: "Diagram zoom clipping on landscape tablet",
+    message: "When rotating to landscape in NEC 250.24 detail view, the schematic legend wraps tightly.",
+    screenContext: "NEC Code Database",
+    appVersion: "2.0 (2)",
+    deviceInfo: "Android 15 (SDK 35) • Pixel 8",
+    createdAt: ts,
+    updatedAt: ts,
+  };
+  if (withEmail) {
+    doc.contactEmail = "alex.tester@example.com";
+  }
+  return doc;
+}
+
+test("Unauthenticated users cannot read or write any NEC X-PLORER collection", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).set(validProfile(ALICE_UID)));
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("quizAttempts").get());
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("flashcardProgress").get());
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("bookmarks").get());
+  await assertFails(unauthDb.collection("feedbackReports").doc("rep_01").set(validFeedback(ALICE_UID)));
+  await assertFails(unauthDb.collection("feedbackReports").where("userId", "==", ALICE_UID).get());
 });
 
 test("UserProfile: owner can create and run allowed action updates, but cannot inject ghost fields or mutate createdAt", async () => {
@@ -172,13 +193,14 @@ test("UserProfile: owner can create and run allowed action updates, but cannot i
   await assertFails(aliceDb.collection("users").get());
 });
 
-test("Cross-user isolation: Bob cannot read, list, or write Alice's profile or subcollections", async () => {
+test("Cross-user isolation: Bob cannot read, list, or write Alice's profile, subcollections, or feedback reports", async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await db.collection("users").doc(ALICE_UID).set(validProfile(ALICE_UID));
     await db.collection("users").doc(ALICE_UID).collection("quizAttempts").doc("att_1").set(validAttempt(ALICE_UID));
     await db.collection("users").doc(ALICE_UID).collection("flashcardProgress").doc("fc_210_8").set(validFlashcard(ALICE_UID));
     await db.collection("users").doc(ALICE_UID).collection("bookmarks").doc("bm_250_24").set(validBookmark(ALICE_UID, new Date(Date.now() - 2000), true));
+    await db.collection("feedbackReports").doc("rep_alice_1").set(validFeedback(ALICE_UID, new Date(Date.now() - 2000), true));
   });
 
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
@@ -193,6 +215,10 @@ test("Cross-user isolation: Bob cannot read, list, or write Alice's profile or s
       updatedAt: new Date(Date.now() - 500),
     })
   );
+  await assertFails(bobDb.collection("feedbackReports").doc("rep_alice_1").get());
+  await assertFails(bobDb.collection("feedbackReports").where("userId", "==", ALICE_UID).get());
+  await assertFails(bobDb.collection("feedbackReports").get());
+  await assertFails(bobDb.collection("feedbackReports").doc("rep_alice_1").delete());
 });
 
 test("QuizAttempts: owner can create, list, delete; updates and extra @DocumentId 'id' are rejected", async () => {
@@ -302,4 +328,52 @@ test("Bookmarks: owner can create with or without optional personalNote, update 
   );
 
   await assertSucceeds(bookmarksCol.doc("art_250_24").delete());
+});
+
+test("FeedbackReports: owner can create with/without contactEmail, list own reports, delete; updates and invalid payloads rejected", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const col = aliceDb.collection("feedbackReports");
+
+  // Create without optional contactEmail
+  await assertSucceeds(col.doc("rep_01").set(validFeedback(ALICE_UID, new Date(Date.now() - 4000), false)));
+  // Create with optional contactEmail
+  await assertSucceeds(col.doc("rep_02").set(validFeedback(ALICE_UID, new Date(Date.now() - 3000), true)));
+
+  // Scoped list query (matches Kotlin .whereEqualTo("userId", uid))
+  await assertSucceeds(col.where("userId", "==", ALICE_UID).get());
+
+  // Unscoped list must fail
+  await assertFails(col.get());
+
+  // Update must fail (feedback reports are immutable)
+  await assertFails(
+    col.doc("rep_01").update({
+      subject: "Tampered subject",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject too-short message (< 10 chars)
+  await assertFails(
+    col.doc("rep_03").set({
+      ...validFeedback(ALICE_UID),
+      message: "Too short",
+    })
+  );
+
+  // Reject invalid category enum
+  await assertFails(
+    col.doc("rep_04").set({
+      ...validFeedback(ALICE_UID),
+      category: "SPAM",
+    })
+  );
+
+  // Reject spoofing another user's userId
+  await assertFails(
+    col.doc("rep_05").set(validFeedback(BOB_UID))
+  );
+
+  // Owner can delete own feedback report (used during account deletion)
+  await assertSucceeds(col.doc("rep_01").delete());
 });

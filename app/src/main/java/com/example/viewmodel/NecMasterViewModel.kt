@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.firebase.CodeBookmark
 import com.example.data.firebase.ExamGoal
 import com.example.data.firebase.ExamMode
+import com.example.data.firebase.FeedbackCategory
+import com.example.data.firebase.FeedbackReport
 import com.example.data.firebase.FlashcardProgress
 import com.example.data.firebase.MasteryLevel
 import com.example.data.firebase.NecAiRepository
@@ -104,6 +106,12 @@ class NecMasterViewModel(
         .catch { error -> emit(unwrapFlowError(error, "Failed to load bookmarks")) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
 
+    val feedbackReportsState: StateFlow<UiState<List<FeedbackReport>>> =
+        studyRepository.observeUserFeedbackReports(currentUserId)
+            .map<List<FeedbackReport>, UiState<List<FeedbackReport>>> { UiState.Success(it) }
+            .catch { error -> emit(unwrapFlowError(error, "Failed to load feedback history")) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+
     private val _quizSession = MutableStateFlow<ActiveQuizSession?>(null)
     val quizSession: StateFlow<ActiveQuizSession?> = _quizSession.asStateFlow()
 
@@ -118,7 +126,7 @@ class NecMasterViewModel(
             TutorChatMessage(
                 id = "welcome",
                 fromUser = false,
-                text = "Welcome to NEC Master AI Tutor. Ask any National Electrical Code question — I'll break down the electrical theory and safety intent (Mike Holt style), give you the exact NEC Keyword Index lookup path, and walk through step-by-step calculations (Tom Henry style)."
+                text = "Welcome to NEC X-PLORER AI Tutor. Ask any National Electrical Code question — I'll break down the electrical theory and safety intent (Mike Holt style), give you the exact NEC Keyword Index lookup path, and walk through step-by-step calculations (Tom Henry style)."
             )
         )
     )
@@ -135,6 +143,12 @@ class NecMasterViewModel(
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+    private val _deletingAccount = MutableStateFlow(false)
+    val deletingAccount: StateFlow<Boolean> = _deletingAccount.asStateFlow()
+
+    private val _submittingFeedback = MutableStateFlow(false)
+    val submittingFeedback: StateFlow<Boolean> = _submittingFeedback.asStateFlow()
 
     private var timerJob: Job? = null
     private var articleAiJob: Job? = null
@@ -170,6 +184,61 @@ class NecMasterViewModel(
             }.onFailure { e ->
                 _snackbarMessage.value = e.localizedMessage ?: "Failed to update preferences"
             }
+        }
+    }
+
+    fun submitFeedbackReport(
+        category: FeedbackCategory,
+        subject: String,
+        message: String,
+        screenContext: String,
+        appVersion: String,
+        deviceInfo: String,
+        contactEmail: String?,
+        onSubmitted: () -> Unit
+    ) {
+        if (_submittingFeedback.value) return
+        val reporterName = (profileState.value as? UiState.Success)?.data?.displayName
+            ?: initialDisplayName
+            ?: "Beta Tester"
+        viewModelScope.launch {
+            _submittingFeedback.value = true
+            studyRepository.submitFeedbackReport(
+                userId = currentUserId,
+                reporterName = reporterName,
+                category = category,
+                subject = subject,
+                message = message,
+                screenContext = screenContext,
+                appVersion = appVersion,
+                deviceInfo = deviceInfo,
+                contactEmail = contactEmail
+            ).onSuccess {
+                _submittingFeedback.value = false
+                _snackbarMessage.value = "Thank you! Your ${category.label.lowercase()} was sent to the NEC X-PLORER dev team."
+                onSubmitted()
+            }.onFailure { e ->
+                _submittingFeedback.value = false
+                _snackbarMessage.value = e.localizedMessage
+                    ?: "Could not send feedback report. Please try again."
+            }
+        }
+    }
+
+    fun deleteAccountAndData(onDeleted: () -> Unit) {
+        if (_deletingAccount.value) return
+        viewModelScope.launch {
+            _deletingAccount.value = true
+            studyRepository.deleteUserAccountAndData(currentUserId)
+                .onSuccess {
+                    _deletingAccount.value = false
+                    onDeleted()
+                }
+                .onFailure { e ->
+                    _deletingAccount.value = false
+                    _snackbarMessage.value = e.localizedMessage
+                        ?: "Could not complete account deletion. Please try again."
+                }
         }
     }
 

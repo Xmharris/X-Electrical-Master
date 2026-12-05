@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "NEC Master"
+rootProject.name = "NEC X-PLORER"
 
 include(":app")

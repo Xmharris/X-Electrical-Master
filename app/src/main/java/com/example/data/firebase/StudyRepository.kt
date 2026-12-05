@@ -458,6 +458,143 @@ class StudyRepository(
         }
     }
 
+    fun observeUserFeedbackReports(userId: String): Flow<List<FeedbackReport>> = flow {
+        val uid = requireMatchingUserId(userId)
+        val path = "feedbackReports"
+        emitAll(
+            db.collection("feedbackReports")
+                .whereEqualTo("userId", uid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        FeedbackReport::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt?.seconds ?: Long.MAX_VALUE }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val toLog = firestoreError ?: (error as? Exception)
+                    if (toLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun submitFeedbackReport(
+        userId: String,
+        reporterName: String,
+        category: FeedbackCategory,
+        subject: String,
+        message: String,
+        screenContext: String,
+        appVersion: String,
+        deviceInfo: String,
+        contactEmail: String?
+    ): Result<Unit> {
+        var path = "feedbackReports"
+        return try {
+            val uid = requireMatchingUserId(userId)
+            val safeSubject = subject.trim().take(120)
+            val safeMessage = message.trim().take(2000)
+            require(safeSubject.length >= 3) { "Please enter a subject of at least 3 characters." }
+            require(safeMessage.length >= 10) { "Please provide at least 10 characters of detail." }
+
+            val safeName = reporterName.trim().take(80).ifBlank { "Beta Tester" }
+            val safeContext = screenContext.trim().take(60).ifBlank { "General" }
+            val safeVersion = appVersion.trim().take(40).ifBlank { "2.0" }
+            val safeDevice = deviceInfo.trim().take(120).ifBlank { "Android Device" }
+            val safeEmail = contactEmail?.trim()?.take(120)?.takeIf { it.length >= 3 }
+
+            val reportRef = db.collection("feedbackReports").document()
+            path = reportRef.path
+
+            val payload = mapOf(
+                "userId" to uid,
+                "reporterName" to safeName,
+                "category" to category.name,
+                "subject" to safeSubject,
+                "message" to safeMessage,
+                "screenContext" to safeContext,
+                "appVersion" to safeVersion,
+                "deviceInfo" to safeDevice,
+                "contactEmail" to safeEmail,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+
+            reportRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteUserAccountAndData(userId: String): Result<Unit> {
+        var path = "users/$userId"
+        return try {
+            val uid = requireMatchingUserId(userId)
+            val userRef = db.collection("users").document(uid)
+
+            // Delete all subcollections in safe batch chunks (max 400 per batch)
+            val subcollections = listOf("quizAttempts", "flashcardProgress", "bookmarks")
+            for (sub in subcollections) {
+                path = "users/$uid/$sub"
+                val snapshot = userRef.collection(sub).get().await()
+                val docs = snapshot.documents
+                for (chunk in docs.chunked(400)) {
+                    val batch = db.batch()
+                    chunk.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
+                }
+            }
+
+            // Delete any user-submitted tester feedback reports
+            path = "feedbackReports"
+            val feedbackSnap = db.collection("feedbackReports")
+                .whereEqualTo("userId", uid)
+                .get()
+                .await()
+            for (chunk in feedbackSnap.documents.chunked(400)) {
+                val batch = db.batch()
+                chunk.forEach { batch.delete(it.reference) }
+                batch.commit().await()
+            }
+
+            // Delete root user profile document
+            path = "users/$uid"
+            userRef.delete().await()
+
+            // Delete Firebase Auth account
+            val currentUser = auth.currentUser
+            if (currentUser != null && currentUser.uid == uid) {
+                currentUser.delete().await()
+            }
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException) {
+            Result.failure(
+                IllegalStateException(
+                    "Your study data was deleted. For security, please sign out, sign back in with Google, and tap Delete Account once more to finalize removing your sign-in record."
+                )
+            )
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     private fun sanitizeDocId(raw: String): String =
         raw.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128).ifBlank { "doc_item" }
 }
